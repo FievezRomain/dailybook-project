@@ -1,0 +1,91 @@
+version: "3.9"
+
+env_file:
+  - /etc/vasco/env/.env
+  
+services:
+
+  traefik:
+    image: traefik:v3.1
+    container_name: traefik
+    command:
+      - "--providers.docker=true"
+      - "--entrypoints.web.address=:80"
+      - "--entrypoints.websecure.address=:443"
+      - "--certificatesresolvers.letsencrypt.acme.email=${EMAIL_LETSENCRYPT}"
+      - "--certificatesresolvers.letsencrypt.acme.storage=/etc/traefik/acme.json"
+      - "--certificatesresolvers.letsencrypt.acme.httpchallenge.entrypoint=web"
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - /srv/vasco/traefik/acme.json:/etc/traefik/acme.json
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+    networks:
+      - web
+      - internal
+    restart: unless-stopped
+
+  portainer:
+    image: portainer/portainer-ce:latest
+    container_name: portainer
+    command: -H unix:///var/run/docker.sock
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      - /srv/vasco/portainer/data:/data
+    networks:
+      - web
+    labels:
+      - "traefik.enable=true"
+      - "traefik.http.routers.portainer.rule=Host(`portainer.${DOMAIN_API}`)"
+      - "traefik.http.routers.portainer.entrypoints=websecure"
+      - "traefik.http.routers.portainer.tls.certresolver=letsencrypt"
+      - "traefik.http.services.portainer.loadbalancer.server.port=9000"
+    restart: unless-stopped
+
+  backend:
+    image: ghcr.io/romain/backend-vasco-service:latest
+    container_name: vasco-backend
+    env_file:
+      - /etc/vasco/env/.env
+    labels:
+      - "traefik.enable=true"
+      - "traefik.http.routers.vasco_api.rule=Host(`${DOMAIN_API}`)"
+      - "traefik.http.routers.vasco_api.entrypoints=websecure"
+      - "traefik.http.routers.vasco_api.tls.certresolver=letsencrypt"
+      - "traefik.http.services.vasco_api.loadbalancer.server.port=${API_PORT}"
+    depends_on:
+      - db
+    networks:
+      - internal
+      - web
+    restart: unless-stopped
+
+  db:
+    image: postgres:16
+    container_name: vasco_db
+    env_file:
+      - /etc/vasco/env/.env
+    volumes:
+      - /srv/vasco/postgres/data:/var/lib/postgresql/data
+    networks:
+      - internal
+    restart: unless-stopped
+
+  frontend:
+    image: ghcr.io/romain/web-frontend-vasco-service:latest
+    container_name: vasco-frontend
+    networks:
+      - web
+    labels:
+      - "traefik.enable=true"
+      - "traefik.http.routers.vasco_front.rule=Host(`dashboard.${DOMAIN_API}`)"
+      - "traefik.http.routers.vasco_front.entrypoints=websecure"
+      - "traefik.http.routers.vasco_front.tls.certresolver=letsencrypt"
+      - "traefik.http.services.vasco_front.loadbalancer.server.port=3000"
+
+networks:
+  internal:
+    internal: true
+  web:
+    external: false
