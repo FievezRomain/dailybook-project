@@ -9,9 +9,6 @@ docker compose pull
 echo "🔄 Restart des services..."
 docker compose up -d
 
-echo "🧹 Nettoyage..."
-docker image prune -f
-
 echo "📋 Conteneurs actifs :"
 docker ps
 
